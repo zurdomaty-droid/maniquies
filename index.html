@@ -33,6 +33,15 @@
   #ring{width:86px;height:86px;border-radius:50%;margin:10px auto 4px;position:relative}
   #ring::after{content:attr(data-p);position:absolute;inset:12px;border-radius:50%;background:#111;display:grid;place-items:center;font-size:15px}
   #holdBtn{touch-action:none}
+  .brow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+  .mapRow{display:flex;gap:14px;align-items:center;justify-content:center;margin:6px 0}
+  #miniMap{width:120px;height:120px;border-radius:50%;background:rgba(0,0,0,.55);border:1px solid rgba(232,226,214,.2)}
+  .roomlist{display:flex;flex-direction:column;gap:8px;margin:10px 0;max-height:34vh;overflow-y:auto}
+  .roomlist button{font:inherit;font-size:16px;color:#f0e3c8;background:rgba(255,255,255,.07);border:1px solid rgba(232,226,214,.25);border-radius:8px;padding:12px;min-height:46px;cursor:pointer;text-align:left}
+  .txt{width:100%;font:inherit;font-size:17px;padding:11px 12px;margin-top:10px;border-radius:8px;border:1px solid rgba(232,226,214,.35);background:#14110f;color:#f0e3c8}
+  .houseRow{display:flex;gap:10px;align-items:center;justify-content:space-between;width:100%;max-width:420px;padding:12px 14px;border:1px solid rgba(232,226,214,.18);border-radius:10px;margin:6px 0;text-align:left}
+  .houseRow small{display:block;color:#a3977f;font-size:12.5px}
+  .houseRow button{font:inherit;font-size:14px;color:#e8a0a0;background:transparent;border:1px solid rgba(232,160,160,.45);border-radius:6px;padding:8px 12px;min-height:40px;cursor:pointer}
   #holdBtn.on{background:linear-gradient(#ffd98a,#d4a24c)}
   .senOnly{display:none}
   body.sensor .senOnly{display:block}
@@ -125,14 +134,25 @@
       <input type="range" id="stature" min="1.2" max="2.05" step="0.01">
       <button class="btn" id="calNext">Siguiente</button>
     </div>
+    <div id="calRoom" hidden>
+      <div><b>2.</b> ¿En qué habitación vas a jugar?</div>
+      <div id="roomList" class="roomlist"></div>
+      <button class="btn" id="newRoomBtn">Escanear habitación nueva</button>
+    </div>
+    <div id="calRef" hidden>
+      <div id="refText"></div>
+      <button class="btn" id="refBtn">Fijar referencia</button>
+    </div>
     <div id="cal2" hidden>
-      <div><b>2.</b> Poné la cruz justo donde <b>la pared toca el piso</b>. Mantené apretado el botón y girá despacio a tu alrededor.</div>
-      <div id="ring" data-p="0%"></div>
-      <button class="btn" id="holdBtn">Mantener para marcar</button>
-      <div style="display:flex;gap:8px;justify-content:center">
-        <button class="btn ghost" id="calSkip">Saltar</button>
-        <button class="btn" id="calDone">Listo</button>
-      </div>
+      <div><b>4.</b> Marcá las paredes: cruz donde la pared toca el piso, mantené apretado y girá. Si ves otra puerta, apuntá a su base y tocá <b>Puerta</b>.</div>
+      <div class="mapRow"><canvas id="miniMap" width="150" height="150"></canvas><div id="ring" data-p="0%"></div></div>
+      <div class="brow"><button class="btn" id="holdBtn">Mantener para marcar</button><button class="btn ghost" id="doorBtn">🚪 Puerta</button></div>
+      <div class="brow"><button class="btn ghost" id="calSkip">Jugar sin paredes</button><button class="btn" id="calDone">Listo</button></div>
+    </div>
+    <div id="calSave" hidden>
+      <div><b>5.</b> Guardá esta habitación en el mapa de tu casa</div>
+      <input id="roomName" class="txt" maxlength="24" autocomplete="off">
+      <div class="brow"><button class="btn ghost" id="saveSkip">No guardar</button><button class="btn" id="saveBtn">Guardar y jugar</button></div>
     </div>
   </div>
   <div id="scan">
@@ -155,7 +175,7 @@
     </ul>
     <button class="btn" id="startBtn" disabled>Empezar</button>
     <div id="status">Preparando…</div>
-    <button class="btn ghost" id="openSettings">Ajustes</button>
+    <div class="brow"><button class="btn ghost senOnly" id="openHouse">🏠 Mi casa</button><button class="btn ghost" id="openSettings">Ajustes</button></div>
     <div class="note" style="margin-top:6px">Versión <span id="verTag"></span></div>
     <div class="note" id="modeNote">Para Android con Google Chrome. Chrome te va a pedir permiso para usar la cámara: aceptalo.</div>
   </div>
@@ -207,6 +227,14 @@
     <div class="row"><label><span>Volumen</span><span id="volVal"></span></label><input type="range" id="vol" min="0" max="1" step="0.05"></div>
     <div class="row"><label class="check"><input type="checkbox" id="vib"> Vibración cuando están cerca</label></div>
     <button class="btn" id="settingsClose">Listo</button>
+  </div>
+
+  <!-- mapa de la casa -->
+  <div id="house" class="screen hidden">
+    <h3>Mi casa</h3>
+    <div class="note" style="font-size:14.5px;color:#ddd3c2">Cada habitación se escanea parado en su centro y queda guardada en este celular. Los maniquíes entran por las puertas que marcaste.</div>
+    <div id="houseList" style="width:100%;display:flex;flex-direction:column;align-items:center;margin-top:12px"></div>
+    <button class="btn" id="houseClose">Volver</button>
   </div>
 
   <!-- fin -->
@@ -438,7 +466,7 @@ function buildMannequin(){
   m.look = { hole: Math.random() < .45, emptyEye: Math.random() < .3 ? (Math.random()<.5?-1:1) : 0, mouth: ['grin','grin','stitch','scream'][Math.floor(Math.random()*4)] };
   m.faceTex = faceTexture(m.cracks, m.red, false, m.look);
   m.faceMat = new THREE.MeshStandardMaterial({ map:m.faceTex, roughness:.4, emissive:0xffffff, emissiveMap:m.faceTex.userData.emissive, emissiveIntensity:1.2 });
-  const pelvis = new THREE.Group(); pelvis.position.y = .93; m.root.add(pelvis);
+  const pelvis = new THREE.Group(); pelvis.position.y = .93; m.root.add(pelvis); m.pelvis = pelvis;
   pelvis.add(part(G.sphere, woodMat, 0,0,0, .155,.1,.11));
   const spine = new THREE.Group(); spine.position.y = .06; pelvis.add(spine); m.spine = spine;
   spine.add(part(G.sphere, woodMat, 0,.08,0, .12,.1,.09));
@@ -498,6 +526,19 @@ function pose(kind){
   return p;
 }
 const SCARY = ['walk','walk','walk','reach','raise','broken','claw'];
+const STYLES = ['reach','raise','broken','claw','stand','stand','reach'];
+function walkPose(ph){
+  const sn = Math.sin(ph), cs = Math.cos(ph);
+  return { hf:[sn*.42, -sn*.42], kb:[Math.max(0,cs)*.65+.06, Math.max(0,-cs)*.65+.06], ho:[.03,.03],
+    af:[-sn*.32, sn*.32], ao:[.1,.1], eb:[.22+Math.max(0,-sn)*.25, .22+Math.max(0,sn)*.25], hb:[0,0],
+    lean:.09, side:sn*.04, nod:.04, turn:-sn*.07, tilt:cs*.05 };
+}
+function mixPose(w, st, k){
+  const L = (a,b) => a + (b-a)*k, A = (a,b) => [L(a[0],b[0]), L(a[1],b[1])];
+  return { hf:w.hf, kb:w.kb, ho:w.ho, af:A(w.af,st.af), ao:A(w.ao,st.ao), eb:A(w.eb,st.eb), hb:A(w.hb,st.hb),
+    lean:L(w.lean,st.lean), side:L(w.side,st.side), nod:L(w.nod,st.nod), turn:L(w.turn,st.turn), tilt:L(w.tilt,st.tilt) };
+}
+const lerpAngle = (a, b, t) => { const d = ((b - a + Math.PI) % (Math.PI*2) + Math.PI*2) % (Math.PI*2) - Math.PI; return a + d*t; };
 function applyPose(m, p){
   [-1,1].forEach((s,i) => {
     const a = m.arms[i]; a.sh.rotation.set(-p.af[i], 0, s*p.ao[i]); a.el.rotation.set(-p.eb[i],0,0); a.hd.rotation.set(-p.hb[i],0,0);
@@ -663,12 +704,13 @@ function startOrientation(){
 /* ---- celulares sin giroscopio: inclinación con el acelerómetro + giro medido con la cámara ---- */
 let trackMode = 'wait', gyroPresent = false, gravOK = false, visYaw = 0;
 const grav = new THREE.Vector3(0,1,0), gravS = new THREE.Vector3(0,1,0), tmpG = new THREE.Vector3();
+let yawOff = 0; const qOffQ = new THREE.Quaternion();
 const yAxis = new THREE.Vector3(0,1,0), qTilt = new THREE.Quaternion(), qYaw = new THREE.Quaternion(), targetQ = new THREE.Quaternion();
 function onMotion(e){
   const g = e.accelerationIncludingGravity;
   if (g && g.x != null){
     tmpG.set(g.x, g.y, g.z);
-    if (tmpG.lengthSq() > 4){ tmpG.normalize(); grav.lerp(tmpG, .18).normalize(); gravOK = true; }
+    if (tmpG.lengthSq() > 4){ tmpG.normalize(); grav.lerp(tmpG, .1).normalize(); gravOK = true; }
   }
   const r = e.rotationRate;
   if (r && r.alpha != null && (r.alpha || r.beta || r.gamma)) gyroPresent = true;
@@ -700,7 +742,7 @@ function trackFrame(){
   vr /= w*h;
   if (tPrev && vr > 40){
     const r = matchShift(tPrev, cur, w, h);
-    if (r){
+    if (r && Math.abs(r.dx) > .12){
       const f = (Math.max(w,h)/2)/Math.tan(settings.fov*Math.PI/360);
       const up = clamp(gravS.y, .35, 1);
       visYaw -= Math.atan(r.dx/f)/up;
@@ -789,43 +831,187 @@ async function startSensor(){
   try { await video.play(); } catch(e){}
   try { if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI:'hide' }); } catch(e){}
   $('status').textContent = '';
-  resetWorld(); floorY = 0; roomMap.fill(null);
+  resetWorld(); floorY = 0; roomMap.fill(null); doors.clear(); yawOff = 0; clearWalls();
   shadowPlane.position.y = 0.002; shadowPlane.visible = true;
   state = 'calib'; showScreen(null); setMode('calib');
-  $('cal1').hidden = false; $('cal2').hidden = true; syncStature();
+  calStep('cal1'); syncStature();
 }
 function sectorOf(yaw){ return ((Math.floor((yaw + Math.PI*2) / (Math.PI*2/36)) % 36) + 36) % 36; }
 function yawNow(){ return Math.atan2(camFwd.x, -camFwd.z); }
+/* ===== mapa de la habitación: paredes, puertas y casa guardada ===== */
+const SEG = Math.PI*2/36, WALL_H = 2.5;
+const doors = new Set();
+let calStepId = 'cal1', refMode = 'new', curRoom = null;
+const knownCount = () => roomMap.reduce((n,v) => n + (v != null ? 1 : 0), 0);
+function polyDist(yaw){
+  if (knownCount() < 4) return null;
+  let a = (((yaw % (Math.PI*2)) + Math.PI*2) % (Math.PI*2))/SEG - .5; if (a < 0) a += 36;
+  const f = Math.floor(a); let b0 = null, b1 = null, o0 = 0, o1 = 0;
+  for (let k=0;k<36;k++){ const i = ((f-k)%36+36)%36; if (roomMap[i] != null){ b0 = roomMap[i]; o0 = a-(f-k); break; } }
+  for (let k=1;k<=36;k++){ const i = ((f+k)%36+36)%36; if (roomMap[i] != null){ b1 = roomMap[i]; o1 = (f+k)-a; break; } }
+  return b0 + (b1-b0)*(o0/((o0+o1)||1));
+}
 function roomDist(yaw){
+  const pd = polyDist(yaw); if (pd != null) return pd;
   const s = sectorOf(yaw);
   for (let k=0;k<=4;k++) for (const t of [s+k, s-k]){ const v = roomMap[(t+36)%36]; if (v != null) return v; }
   return null;
 }
+const nearDoor = s => doors.has(s) || doors.has((s+1)%36) || doors.has((s+35)%36);
+function aimDist(){
+  if (camFwd.y > -0.04) return null;
+  return clamp(camH()*Math.hypot(camFwd.x, camFwd.z)/(-camFwd.y), .8, 12);
+}
 function recordWall(){
-  if (camFwd.y > -0.04) return;
-  const hor = Math.hypot(camFwd.x, camFwd.z), d = clamp(camH()*hor/(-camFwd.y), .8, 12), s = sectorOf(yawNow());
+  const d = aimDist(); if (d == null) return;
+  const s = sectorOf(yawNow());
   roomMap[s] = roomMap[s] == null ? d : roomMap[s]*.7 + d*.3;
+}
+function markDoor(yaw, d){
+  if (d == null){ showMsg('Apuntá la cruz más abajo, a la base de la puerta.', 2500); return false; }
+  const half = Math.atan(.45/d), s0 = sectorOf(yaw - half), s1 = sectorOf(yaw + half);
+  for (let s = s0, n = 0; n < 36; s = (s+1)%36, n++){ doors.add(s); if (roomMap[s] == null) roomMap[s] = d; if (s === s1) break; }
+  vibrate(30); return true;
+}
+/* paredes invisibles que tapan a los maniquíes que están del otro lado */
+const wallGroup = new THREE.Group(); scene.add(wallGroup);
+const wallMat = new THREE.MeshBasicMaterial({ colorWrite:false, side:THREE.DoubleSide });
+const vizMat = new THREE.LineBasicMaterial({ color:0xffc46b, transparent:true, opacity:.85 });
+const vizDoorMat = new THREE.LineBasicMaterial({ color:0xff4a3a });
+const vizGroup = new THREE.Group(); scene.add(vizGroup);
+function clearGroup(g){ while (g.children.length){ const c = g.children.pop(); c.geometry.dispose(); } }
+function clearWalls(){ clearGroup(wallGroup); clearGroup(vizGroup); }
+function polyPoint(i){ const yaw = (i+.5)*SEG, d = polyDist(yaw); return d == null ? null : { x:Math.sin(yaw)*d, z:-Math.cos(yaw)*d }; }
+function buildWalls(){
+  clearGroup(wallGroup);
+  if (knownCount() < 4) return;
+  const pos = [];
+  for (let i=0;i<36;i++){
+    const j = (i+1)%36; if (doors.has(i) || doors.has(j)) continue;
+    const a = polyPoint(i), b = polyPoint(j);
+    pos.push(a.x,0,a.z, b.x,0,b.z, b.x,WALL_H,b.z,  a.x,0,a.z, b.x,WALL_H,b.z, a.x,WALL_H,a.z);
+  }
+  if (!pos.length) return;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  const mesh = new THREE.Mesh(g, wallMat); mesh.renderOrder = -5; mesh.frustumCulled = false; wallGroup.add(mesh);
+}
+function buildWallViz(){
+  clearGroup(vizGroup);
+  if (knownCount() < 2) return;
+  const wall = [], door = [];
+  for (let i=0;i<36;i++){
+    const j = (i+1)%36;
+    let a, b;
+    if (knownCount() >= 4){ a = polyPoint(i); b = polyPoint(j); }
+    else {
+      if (roomMap[i] == null || roomMap[j] == null) continue;
+      const ya = (i+.5)*SEG, yb = (j+.5)*SEG;
+      a = { x:Math.sin(ya)*roomMap[i], z:-Math.cos(ya)*roomMap[i] }; b = { x:Math.sin(yb)*roomMap[j], z:-Math.cos(yb)*roomMap[j] };
+    }
+    const arr = (doors.has(i) || doors.has(j)) ? door : wall;
+    arr.push(a.x,.01,a.z, b.x,.01,b.z, a.x,WALL_H,a.z, b.x,WALL_H,b.z);
+    if (i % 2 === 0 && arr === wall) wall.push(a.x,.01,a.z, a.x,WALL_H,a.z);
+  }
+  for (const [arr, mat] of [[wall, vizMat],[door, vizDoorMat]]){
+    if (!arr.length) continue;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr,3));
+    const l = new THREE.LineSegments(g, mat); l.frustumCulled = false; vizGroup.add(l);
+  }
+}
+function drawMiniMap(){
+  const c = $('miniMap'), g = c.getContext('2d'), C = 75;
+  g.clearRect(0,0,150,150);
+  let maxD = 3; for (const v of roomMap) if (v != null && v > maxD) maxD = v;
+  const sc = 62/maxD, P = (yaw, d) => [C + Math.sin(yaw)*d*sc, C - Math.cos(yaw)*d*sc];
+  if (knownCount() >= 4){
+    for (let i=0;i<36;i++){
+      const j = (i+1)%36, a = polyPoint(i), b = polyPoint(j), dr = doors.has(i) || doors.has(j);
+      g.strokeStyle = dr ? '#ff4a3a' : '#ffc46b'; g.lineWidth = dr ? 4 : 2.5;
+      g.beginPath(); g.moveTo(C + a.x*sc, C + a.z*sc); g.lineTo(C + b.x*sc, C + b.z*sc); g.stroke();
+    }
+  }
+  roomMap.forEach((v,i) => { if (v == null) return; const [x,y] = P((i+.5)*SEG, v); g.fillStyle = doors.has(i) ? '#ff4a3a' : '#ffe2a8'; g.fillRect(x-1.5,y-1.5,3,3); });
+  g.save(); g.translate(C,C); g.rotate(yawNow()); g.fillStyle = '#fff';
+  g.beginPath(); g.moveTo(0,-9); g.lineTo(6,6); g.lineTo(0,3); g.lineTo(-6,6); g.closePath(); g.fill(); g.restore();
 }
 let ringT = 0;
 function updateCalib(dt){
-  const f = new THREE.Vector3(camFwd.x, 0, camFwd.z);
-  if (camFwd.y < -0.04 && f.lengthSq() > 1e-4){
-    const d = clamp(camH()*Math.hypot(camFwd.x,camFwd.z)/(-camFwd.y), .5, 12);
+  const f = new THREE.Vector3(camFwd.x, 0, camFwd.z), d = aimDist();
+  if (d != null && f.lengthSq() > 1e-4){
     f.normalize();
     reticle.matrix.makeTranslation(camPos.x + f.x*d, 0.003, camPos.z + f.z*d);
-    reticle.visible = !$('cal2').hidden;
+    reticle.visible = calStepId === 'cal2' || calStepId === 'calRef';
   } else reticle.visible = false;
-  if (recording) recordWall();
-  if ((ringT += dt) > .15){
+  if (recording && calStepId === 'cal2') recordWall();
+  if ((ringT += dt) > .2 && calStepId === 'cal2'){
     ringT = 0;
-    const n = roomMap.filter(v => v != null).length, seg = 360/36;
-    $('ring').style.background = 'conic-gradient(' + roomMap.map((v,i) => `${v != null ? '#d9b46a' : '#3a3530'} ${i*seg}deg ${(i+1)*seg}deg`).join(',') + ')';
-    $('ring').dataset.p = Math.round(n/36*100) + '%';
+    $('ring').style.background = 'conic-gradient(' + roomMap.map((v,i) => `${doors.has(i) ? '#ff4a3a' : v != null ? '#d9b46a' : '#3a3530'} ${i*10}deg ${(i+1)*10}deg`).join(',') + ')';
+    $('ring').dataset.p = Math.round(knownCount()/36*100) + '%';
+    buildWallViz(); drawMiniMap();
   }
 }
+function calStep(id){ ['cal1','calRoom','calRef','cal2','calSave'].forEach(k => $(k).hidden = k !== id); calStepId = id; }
+function loadHouse(){
+  try { const h = JSON.parse(localStorage.getItem('maniquies-casa') || '{"rooms":[]}'); return Array.isArray(h.rooms) ? h : { rooms:[] }; }
+  catch(e){ return { rooms:[] }; }
+}
+function saveHouse(h){ try { localStorage.setItem('maniquies-casa', JSON.stringify(h)); return true; } catch(e){ return false; } }
+function afterStature(){
+  const h = loadHouse();
+  if (!h.rooms.length){ startNewScan(); return; }
+  const list = $('roomList'); list.textContent = '';
+  for (const r of h.rooms){
+    const b = document.createElement('button');
+    b.textContent = '▶ ' + r.name + '  ·  ' + (r.doors && r.doors.length ? 'con puertas' : 'sin puertas');
+    b.addEventListener('click', () => {
+      curRoom = r; refMode = 'load';
+      $('refText').textContent = 'Parate en el mismo lugar donde escaneaste "' + r.name + '" y apuntá la cruz a la base de la puerta que usaste de referencia. Después tocá Fijar.';
+      calStep('calRef');
+    });
+    list.appendChild(b);
+  }
+  calStep('calRoom');
+}
+function startNewScan(){
+  curRoom = null; refMode = 'new'; roomMap.fill(null); doors.clear(); clearWalls();
+  $('refText').innerHTML = '<b>3.</b> Parate en el centro de la habitación. Apuntá la cruz a la base de la puerta por donde entraste: va a ser tu referencia para la próxima vez.';
+  calStep('calRef');
+}
+function fixReference(){
+  const d = aimDist();
+  yawOff += yawNow();                       // la referencia pasa a ser "adelante"
+  if (refMode === 'load' && curRoom){
+    roomMap.fill(null); curRoom.map.forEach((v,i) => roomMap[i] = v);
+    doors.clear(); (curRoom.doors || []).forEach(x => doors.add(x));
+    showMsg('Habitación "' + curRoom.name + '" cargada.', 2500);
+    finishCalib(); return;
+  }
+  markDoor(0, d != null ? d : 2.5);
+  calStep('cal2');
+}
 function finishCalib(){
-  recording = false; reticle.visible = false;
+  recording = false; reticle.visible = false; clearGroup(vizGroup);
+  buildWalls();
   setMode('play'); startPlay();
+}
+function renderHouse(){
+  const h = loadHouse(), box = $('houseList'); box.textContent = '';
+  if (!h.rooms.length){
+    const p = document.createElement('div'); p.className = 'note';
+    p.textContent = 'Todavía no guardaste ninguna habitación. Tocá Empezar y escaneá la primera.';
+    box.appendChild(p); return;
+  }
+  for (const r of h.rooms){
+    const row = document.createElement('div'); row.className = 'houseRow';
+    const info = document.createElement('div'); info.textContent = r.name;
+    const sm = document.createElement('small');
+    const known = r.map.filter(v => v != null).length;
+    sm.textContent = `${Math.round(known/36*100)}% de paredes · ${r.doors && r.doors.length ? 'con puertas' : 'sin puertas'}`;
+    info.appendChild(sm);
+    const del = document.createElement('button'); del.textContent = 'Borrar';
+    del.addEventListener('click', () => { const hh = loadHouse(); hh.rooms = hh.rooms.filter(x => x.id !== r.id); saveHouse(hh); renderHouse(); });
+    row.append(info, del); box.appendChild(row);
+  }
 }
 function updateSensorCamera(){
   const W = window.innerWidth, H = window.innerHeight, L = settings.fov*Math.PI/180;
@@ -840,7 +1026,9 @@ function updateSensorCamera(){
   if (manualLook || trackMode === 'manual'){ eul.set(mPitch, mYaw, 0, 'YXZ'); targetQ.setFromEuler(eul); }
   else if (trackMode === 'imu' || (trackMode === 'wait' && haveOrient && !gravOK)) targetQ.copy(orientQ);
   else { qTilt.setFromUnitVectors(gravS, yAxis); qYaw.setFromAxisAngle(yAxis, visYaw); targetQ.copy(qYaw).multiply(qTilt); }
-  camera.quaternion.slerp(targetQ, .55);
+  if (yawOff) targetQ.premultiply(qOffQ.setFromAxisAngle(yAxis, yawOff));
+  const ang = camera.quaternion.angleTo(targetQ);
+  camera.quaternion.slerp(targetQ, clamp(ang*4 + .08, .1, .7));   // quieto = muy suave, giro rápido = responde rápido
   camera.position.set(0, camH(), 0);
   camera.updateMatrixWorld(true);
   camM.copy(camera.matrixWorld); viewM.copy(camera.matrixWorldInverse); projM.copy(camera.projectionMatrix);
@@ -866,7 +1054,7 @@ function matchVideoLight(now){
   } catch(e){}
 }
 function showScreen(id){
-  ['home','perm','unsupported','settings','over'].forEach(s => $(s).classList.toggle('hidden', s !== id));
+  ['home','perm','unsupported','settings','over','house'].forEach(s => $(s).classList.toggle('hidden', s !== id));
 }
 let msgTimer = null;
 function showMsg(t, ms){ const el = $('msg'); el.textContent = t; el.classList.add('on'); clearTimeout(msgTimer); msgTimer = setTimeout(() => el.classList.remove('on'), ms || 3000); }
@@ -887,7 +1075,14 @@ function pointVisible(p){
   }
   return true;
 }
+function behindWall(pos){
+  if (MODE !== 'sensor' || !wallGroup.children.length) return false;
+  const r = Math.hypot(pos.x - camPos.x, pos.z - camPos.z), yaw = Math.atan2(pos.x - camPos.x, -(pos.z - camPos.z));
+  const wd = polyDist(yaw);
+  return wd != null && r > wd + .15 && !nearDoor(sectorOf(yaw));
+}
 function mannequinVisible(m){
+  if (behindWall(m.root.position)) return false;
   for (const h of [0.15, 1.05, 1.62]){
     tmpP.copy(m.root.position); tmpP.y += h;
     if (pointVisible(tmpP)) return true;
@@ -1004,9 +1199,10 @@ function startPlay(){
 function addMannequin(pos){
   const m = buildMannequin();
   m.root.position.set(pos.x, floorY, pos.z);
-  m.root.lookAt(camPos.x, floorY, camPos.z);
-  applyPose(m, pose(Math.random() < .3 ? SCARY[Math.floor(Math.random()*SCARY.length)] : 'stand'));
-  m.watched = false; m.moved = false; m.stepTimer = rnd(.3,.8);
+  m.root.rotation.set(0, Math.atan2(camPos.x - pos.x, camPos.z - pos.z), 0);
+  m.style = pose(Math.random() < .3 ? STYLES[Math.floor(Math.random()*STYLES.length)] : 'stand'); m.styleW = 1;
+  applyPose(m, m.style);
+  m.watched = false; m.moved = false; m.delay = rnd(.3,.8); m.phase = rnd(0, Math.PI*2); m.wp = null;
   scene.add(m.root); mannequins.push(m);
   return m;
 }
@@ -1033,7 +1229,22 @@ function spawnFront(){
   return addMannequin(bestP);
 }
 function freeOf(p, min){ return mannequins.every(m => hdist(m.root.position, p) > min); }
+function spawnFromDoor(){
+  const ds = [...doors].sort(() => Math.random() - .5);
+  for (const s of ds){
+    const yaw = (s+.5)*SEG, wd = polyDist(yaw) || roomMap[s] || 3;
+    tmpP.set(camPos.x + Math.sin(yaw)*wd, 1, camPos.z - Math.cos(yaw)*wd);
+    const q = viewProject(tmpP);
+    if (q && Math.abs(q.x) < 1 && Math.abs(q.y) < 1) continue;        // no aparecer en una puerta que estás mirando
+    const out = wd + rnd(1.2, 2.2);
+    const m = addMannequin({ x:camPos.x + Math.sin(yaw)*out, z:camPos.z - Math.cos(yaw)*out });
+    m.wp = new THREE.Vector3(camPos.x + Math.sin(yaw)*(wd - .35), 0, camPos.z - Math.cos(yaw)*(wd - .35));
+    return m;
+  }
+  return null;
+}
 function spawnHidden(){
+  if (MODE === 'sensor' && doors.size && wallGroup.children.length && Math.random() < .65){ const m = spawnFromDoor(); if (m) return m; }
   if (MODE === 'sensor'){
     let yaw = 0;
     for (let i=0;i<14;i++){
@@ -1057,20 +1268,28 @@ function spawnHidden(){
   else { const f = horizForward().applyAxisAngle(new THREE.Vector3(0,1,0), Math.PI + rnd(-1,1)); pos = { x:camPos.x + f.x*3.5, z:camPos.z + f.z*3.5 }; }
   return addMannequin(pos);
 }
-function step(m, force){
-  const p = m.root.position, dx = camPos.x - p.x, dz = camPos.z - p.z, d = Math.hypot(dx,dz) || 1;
-  const len = Math.min(force ? .5 : .32, Math.max(0, d - .6));
-  p.x += dx/d*len + rnd(-.03,.03); p.z += dz/d*len + rnd(-.03,.03);
-  m.root.lookAt(camPos.x, p.y, camPos.z);
-  applyPose(m, pose(Math.random() < .55 ? 'walk' : SCARY[Math.floor(Math.random()*SCARY.length)]));
+function moveMannequin(m, dt, mul){
+  const p = m.root.position;
+  let tx = camPos.x, tz = camPos.z, stopAt = .6;
+  if (m.wp){ tx = m.wp.x; tz = m.wp.z; stopAt = 0; if (Math.hypot(tx-p.x, tz-p.z) < .25) m.wp = null; }
+  const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx,dz) || 1;
+  const v = .42*mul, len = Math.min(v*dt, Math.max(0, d - stopAt));
+  p.x += dx/d*len; p.z += dz/d*len;
+  m.root.rotation.y = lerpAngle(m.root.rotation.y, Math.atan2(dx, dz), Math.min(1, dt*5));
+  const prev = m.phase;
+  m.phase += dt*(v/.34)*Math.PI;                         // medio ciclo = un paso
+  if (Math.floor(prev/Math.PI) !== Math.floor(m.phase/Math.PI)){
+    const nd = hdist(p, camPos); footstep(m, nd);
+    if (nd < 3) vibrate(nd < 1.8 ? 40 : 18);
+  }
+  m.styleW = Math.min(.85, m.styleW + dt*.7);
+  applyPose(m, mixPose(walkPose(m.phase), m.style, m.styleW));
+  m.pelvis.position.y = .93 - Math.abs(Math.cos(m.phase))*.03;
   m.moved = true;
-  const nd = hdist(p, camPos);
-  footstep(m, nd);
-  if (nd < 3) vibrate(nd < 1.8 ? 40 : 18);
 }
 function updateGame(dt){
   T += dt;
-  const speed = Math.min(2.6, 1 + T/100), interval = .78/speed, blinking = T < blinkUntil;
+  const speed = Math.min(2.6, 1 + T/100), blinking = T < blinkUntil;
   spawnTimer -= dt;
   if (spawnTimer <= 0){
     if (firstSpawn){
@@ -1086,7 +1305,7 @@ function updateGame(dt){
   blinkTimer -= dt;
   if (blinkTimer <= 0 && mannequins.length){
     blinkUntil = T + rnd(.35,.6); blinkTimer = rnd(18,32)/Math.min(1.6,speed);
-    buzz(); for (const m of mannequins) step(m, true);
+    buzz();
   }
   let nearest = 99, nearestUnseen = 99, watching = 0;
   for (const m of mannequins){
@@ -1094,10 +1313,10 @@ function updateGame(dt){
     const vis = !blinking && mannequinVisible(m);
     const d = hdist(m.root.position, camPos);
     if (vis && !m.watched){ if (m.moved) seenSound(m, d); m.moved = false; }
-    if (!vis && m.watched) m.stepTimer = Math.max(m.stepTimer, .35);
+    if (!vis && m.watched){ m.delay = .3; m.style = pose(STYLES[Math.floor(Math.random()*STYLES.length)]); m.styleW = 0; }
     m.watched = vis;
     if (vis) watching++;
-    else if (!blinking){ m.stepTimer -= dt; if (m.stepTimer <= 0){ step(m); m.stepTimer = interval*rnd(.8,1.25); } }
+    else { m.delay -= dt; if (m.delay <= 0) moveMannequin(m, dt, speed*(blinking ? 3 : 1)); }
     const nd = hdist(m.root.position, camPos);
     nearest = Math.min(nearest, nd); if (!vis) nearestUnseen = Math.min(nearestUnseen, nd);
     if (nd < .75 && !killer) killer = m;
@@ -1209,6 +1428,7 @@ if (PREVIEW){
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(20,20), new THREE.MeshStandardMaterial({ color:0x5b5048 })); floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
   sun.position.set(2,6,4); sun.target.position.set(0,0,0);
   if (location.hash === '#preview-face'){ [-.7,0].forEach(x => { const m = addMannequin({ x, z:0 }); m.root.rotation.set(0,0,0); applyPose(m, pose('stand')); m.head.rotation.set(0,0,0); }); }
+  else if (location.hash === '#preview-walk'){ ['stand','reach','raise','claw','broken'].forEach((k,i) => { const m = addMannequin({ x:-2+i, z:0 }); m.root.rotation.set(0,.5,0); applyPose(m, mixPose(walkPose(i*1.3+.6), pose(k), .8)); }); }
   else ['stand','walk','reach','broken','claw'].forEach((k,i) => { const m = addMannequin({ x:-2+i, z:-i%2*.6 }); applyPose(m, pose(k)); });
 }
 
@@ -1233,7 +1453,7 @@ const inApp = /wv\)|FBAN|FBAV|Instagram|Line\/|WhatsApp|SamsungBrowser|Firefox|O
     if (navigator.mediaDevices && !navigator.mediaDevices.enumerateDevices) navigator.mediaDevices.enumerateDevices = () => Promise.resolve([]);
   } catch(e){}
 })();
-const VERSION = 'v6';
+const VERSION = 'v7';
 function diagnostics(extra){
   const ua = navigator.userAgent;
   const m = ua.match(/(SamsungBrowser|Chrome|Firefox|Version)\/([\d.]+)/);
@@ -1308,15 +1528,31 @@ function syncStature(){
 function setStature(v){ settings.stature = +v; syncStature(); saveSettings(); }
 $('stature').addEventListener('input', e => setStature(e.target.value));
 $('stature2').addEventListener('input', e => setStature(e.target.value));
-$('calNext').addEventListener('click', () => { $('cal1').hidden = true; $('cal2').hidden = false; });
+$('calNext').addEventListener('click', afterStature);
+$('newRoomBtn').addEventListener('click', startNewScan);
+$('refBtn').addEventListener('click', fixReference);
+$('doorBtn').addEventListener('click', () => { if (markDoor(yawNow(), aimDist())) showMsg('Puerta marcada.', 1500); });
+$('saveBtn').addEventListener('click', () => {
+  const h = loadHouse(), name = ($('roomName').value || '').trim() || ('Habitación ' + (h.rooms.length + 1));
+  h.rooms.push({ id: Date.now(), name, map: roomMap.slice(), doors: [...doors] });
+  showMsg(saveHouse(h) ? 'Guardado en tu casa: ' + name : 'No se pudo guardar (memoria del navegador llena o bloqueada).', 3000);
+  finishCalib();
+});
+$('saveSkip').addEventListener('click', finishCalib);
+$('openHouse').addEventListener('click', () => { renderHouse(); showScreen('house'); });
+$('houseClose').addEventListener('click', () => showScreen('home'));
 const hold = $('holdBtn');
 const holdOn = e => { e.preventDefault(); recording = true; hold.classList.add('on'); hold.textContent = 'Marcando… girá despacio'; };
 const holdOff = () => { recording = false; hold.classList.remove('on'); hold.textContent = 'Mantener para marcar'; };
 hold.addEventListener('pointerdown', holdOn);
 ['pointerup','pointercancel','pointerleave'].forEach(ev => hold.addEventListener(ev, holdOff));
 hold.addEventListener('contextmenu', e => e.preventDefault());
-$('calDone').addEventListener('click', finishCalib);
-$('calSkip').addEventListener('click', () => { roomMap.fill(null); finishCalib(); });
+$('calDone').addEventListener('click', () => {
+  recording = false;
+  if (knownCount() >= 4){ $('roomName').value = 'Habitación ' + (loadHouse().rooms.length + 1); calStep('calSave'); }
+  else { showMsg('Marcaste muy poco: se juega sin paredes.', 2500); finishCalib(); }
+});
+$('calSkip').addEventListener('click', () => { roomMap.fill(null); doors.clear(); finishCalib(); });
 
 /* ajustes y pausa */
 function syncSettings(){

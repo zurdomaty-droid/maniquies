@@ -156,6 +156,7 @@
     <button class="btn" id="startBtn" disabled>Empezar</button>
     <div id="status">Preparando…</div>
     <button class="btn ghost" id="openSettings">Ajustes</button>
+    <div class="note" style="margin-top:6px">Versión <span id="verTag"></span></div>
     <div class="note" id="modeNote">Para Android con Google Chrome. Chrome te va a pedir permiso para usar la cámara: aceptalo.</div>
   </div>
 
@@ -191,7 +192,9 @@
     <h3 id="unsTitle">Este celular no puede abrir la realidad aumentada</h3>
     <div id="unsText" class="note" style="font-size:15px;color:#ddd3c2"></div>
     <a class="btn chromeLink" href="#">Abrir en Google Chrome</a>
+    <button class="btn ghost" id="tryAnyway">Intentar igual</button>
     <button class="btn ghost" onclick="location.reload()">Reintentar</button>
+    <div class="note" id="diag" style="font-family:system-ui,sans-serif;font-size:12px;color:#b9ad98;border:1px dashed rgba(232,226,214,.3);border-radius:8px;padding:10px;margin-top:18px"></div>
   </div>
 
   <!-- ajustes -->
@@ -616,7 +619,7 @@ window.addEventListener('pointerup', () => drag = null);
 const BACK_RE = /back|rear|environment|trasera|posterior/i, FRONT_RE = /front|user|frontal|selfie/i;
 async function openBackCamera(){
   const size = { width:{ ideal:1280 }, height:{ ideal:720 } };
-  const tryGet = c => navigator.mediaDevices.getUserMedia({ audio:false, video:c }).catch(e => ({ error:e }));
+  const tryGet = c => { try { return navigator.mediaDevices.getUserMedia({ audio:false, video:c }).catch(e => ({ error:e })); } catch(e){ return Promise.resolve({ error:e }); } };
   let s = await tryGet({ facingMode:{ exact:'environment' }, ...size });
   if (s.error) s = await tryGet({ facingMode:'environment', ...size });
   if (s.error) s = await tryGet(size);
@@ -643,8 +646,9 @@ async function startSensor(){
     stopOrientation();
     const n = s.error.name;
     if (n === 'NotAllowedError' || n === 'SecurityError'){ showPerm(); $('status').textContent = ''; return; }
-    $('status').textContent = n === 'NotFoundError' ? 'No se encontró ninguna cámara.' : 'No se pudo abrir la cámara (' + n + '). Cerrá otras apps que la usen y probá de nuevo.';
-    return;
+    if (n === 'NotFoundError'){ $('status').textContent = 'No se encontró ninguna cámara.'; return; }
+    if (n === 'NotReadableError' || n === 'AbortError'){ $('status').textContent = 'La cámara está ocupada por otra app. Cerrala y probá de nuevo.'; return; }
+    $('status').textContent = ''; showUnsupported('browser', (n || 'Error') + ': ' + (s.error.message || '')); return;
   }
   camStream = s; video.srcObject = s;
   try { await video.play(); } catch(e){}
@@ -1075,10 +1079,29 @@ function chromeIntent(){
 document.querySelectorAll('.chromeLink').forEach(a => a.href = chromeIntent());
 $('hostName').textContent = location.host || 'tu-juego.netlify.app';
 const inApp = /wv\)|FBAN|FBAV|Instagram|Line\/|WhatsApp|SamsungBrowser|Firefox|OPR\//i.test(navigator.userAgent);
-function showUnsupported(kind){
+/* métodos viejos de cámara que todavía usan algunos navegadores */
+(function shimGetUserMedia(){
+  try {
+    if (!navigator.mediaDevices) navigator.mediaDevices = {};
+    if (!navigator.mediaDevices.getUserMedia){
+      const legacy = navigator.getUserMedia || navigator.webkitGetUserMedia || navigator.mozGetUserMedia;
+      if (legacy) navigator.mediaDevices.getUserMedia = c => new Promise((res, rej) => legacy.call(navigator, c, res, rej));
+    }
+    if (navigator.mediaDevices && !navigator.mediaDevices.enumerateDevices) navigator.mediaDevices.enumerateDevices = () => Promise.resolve([]);
+  } catch(e){}
+})();
+const VERSION = 'v4';
+function diagnostics(extra){
+  const ua = navigator.userAgent;
+  const m = ua.match(/(SamsungBrowser|Chrome|Firefox|Version)\/([\d.]+)/);
+  const webview = /; wv\)/.test(ua) ? 'sí' : 'no';
+  return `Diagnóstico ${VERSION} · navegador: ${m ? m[1].replace('Version','Safari') + ' ' + m[2] : 'desconocido'} · app interna: ${webview} · página segura: ${window.isSecureContext ? 'sí' : 'no'} · cámara disponible: ${navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? 'sí' : 'no'} · dirección: ${location.protocol}//${location.host}${extra ? ' · error: ' + extra : ''}`;
+}
+function showUnsupported(kind, extra){
   const t = $('unsText');
-  if (kind === 'https'){ $('unsTitle').textContent = 'Hace falta abrir el juego desde https://'; t.textContent = 'Chrome solo permite usar la cámara en páginas seguras. Subí el archivo (por ejemplo a Netlify Drop) y abrí el enlace https:// que te da.'; }
-  else { $('unsTitle').textContent = 'Abrilo con Google Chrome'; t.textContent = 'Este navegador no deja usar la cámara. Tocá "Abrir en Google Chrome". Si lo abriste desde WhatsApp o Instagram, también hay que pasarlo a Chrome.'; }
+  if (kind === 'https'){ $('unsTitle').textContent = 'Hace falta abrir el juego desde https://'; t.textContent = 'Chrome solo permite usar la cámara en páginas seguras. Abrí el enlace https:// de GitHub Pages.'; }
+  else { $('unsTitle').textContent = 'Este navegador no deja usar la cámara'; t.textContent = 'Abrí la app Chrome desde su ícono y escribí la dirección del juego a mano, o tocá "Abrir en Google Chrome". También podés tocar "Intentar igual".'; }
+  $('diag').textContent = diagnostics(extra);
   showScreen('unsupported');
 }
 function showPerm(){ $('permStatus').textContent = ''; showScreen('perm'); }
@@ -1095,7 +1118,8 @@ function applyModeUI(){
 async function checkSupport(){
   if (PREVIEW) return;
   if (!window.isSecureContext){ showUnsupported('https'); return; }
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ showUnsupported('browser'); return; }
+  $('verTag').textContent = VERSION;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ showUnsupported('browser'); }
   // ARCore solo se usa si ya está disponible; si no, modo sensores sin pedir nada
   let xrOk = false;
   try { if (navigator.xr) xrOk = await navigator.xr.isSessionSupported('immersive-ar'); } catch(e){}
@@ -1114,6 +1138,7 @@ checkSupport();
 
 function begin(){ if (MODE === 'xr') startAR(); else startSensor(); }
 $('startBtn').addEventListener('click', begin);
+$('tryAnyway').addEventListener('click', () => { showScreen('home'); begin(); });
 $('exitBtn').addEventListener('click', () => { if (session) session.end(); else if (state !== 'home') endGame(); });
 $('againBtn').addEventListener('click', () => { showScreen('home'); begin(); });
 $('homeBtn').addEventListener('click', () => showScreen('home'));

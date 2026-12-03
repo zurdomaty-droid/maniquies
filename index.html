@@ -227,6 +227,7 @@
       <div class="note" style="margin-top:4px">Si los maniquíes parecen flotar, bajala; si se hunden en el piso, subila.</div></div>
     <div class="row senOnly"><label><span>Campo de visión de la cámara</span><span id="fovVal"></span></label><input type="range" id="fov" min="40" max="95" step="1">
       <div class="note" style="margin-top:4px">Si al girar los maniquíes "patinan" sobre el piso o se ven de un tamaño raro, movelo hasta que queden firmes.</div></div>
+    <div class="row"><label><span>Velocidad de los maniquíes</span><span id="mspeedVal"></span></label><input type="range" id="mspeed" min="0.4" max="1.6" step="0.05"></div>
     <div class="row"><label><span>Volumen</span><span id="volVal"></span></label><input type="range" id="vol" min="0" max="1" step="0.05"></div>
     <div class="row"><label class="check"><input type="checkbox" id="vib"> Vibración cuando están cerca</label></div>
     <div class="row senOnly"><label class="check"><input type="checkbox" id="walkChk"> Caminar (el juego cuenta tus pasos)</label></div>
@@ -263,7 +264,7 @@ const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
 const PREVIEW = location.hash.startsWith('#preview');
 
 /* ---------- ajustes guardados ---------- */
-const settings = { volume:0.9, vibrate:true, stature:1.65, fov:66, walk:true, stride:0 };
+const settings = { volume:0.9, vibrate:true, stature:1.65, fov:66, walk:true, stride:0, mspeed:1 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('maniquies-ar-cfg') || '{}')); } catch(e){}
 const saveSettings = () => { try { localStorage.setItem('maniquies-ar-cfg', JSON.stringify(settings)); } catch(e){} };
 let best = 0; try { best = +localStorage.getItem('maniquies-ar-best') || 0; } catch(e){}
@@ -1342,7 +1343,7 @@ function moveMannequin(m, dt, mul){
   let tx = camPos.x, tz = camPos.z, stopAt = .6;
   if (m.wp){ tx = m.wp.x; tz = m.wp.z; stopAt = 0; if (Math.hypot(tx-p.x, tz-p.z) < .25) m.wp = null; }
   const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx,dz) || 1;
-  const v = .42*mul, len = Math.min(v*dt, Math.max(0, d - stopAt));
+  const v = .24*mul*settings.mspeed, len = Math.min(v*dt, Math.max(0, d - stopAt));
   p.x += dx/d*len; p.z += dz/d*len;
   m.root.rotation.y = lerpAngle(m.root.rotation.y, Math.atan2(dx, dz), Math.min(1, dt*5));
   const prev = m.phase;
@@ -1358,7 +1359,7 @@ function moveMannequin(m, dt, mul){
 }
 function updateGame(dt){
   T += dt;
-  const speed = Math.min(2.6, 1 + T/100), blinking = T < blinkUntil;
+  const speed = Math.min(1.7, 1 + T/180), blinking = T < blinkUntil;
   spawnTimer -= dt;
   if (spawnTimer <= 0){
     if (firstSpawn){
@@ -1385,7 +1386,7 @@ function updateGame(dt){
     if (!vis && m.watched){ m.delay = .3; m.style = pose(STYLES[Math.floor(Math.random()*STYLES.length)]); m.styleW = 0; }
     m.watched = vis;
     if (vis) watching++;
-    else { m.delay -= dt; if (m.delay <= 0) moveMannequin(m, dt, speed*(blinking ? 3 : 1)); }
+    else { m.delay -= dt; if (m.delay <= 0) moveMannequin(m, dt, speed*(blinking ? 2.5 : 1)); }
     const nd = hdist(m.root.position, camPos);
     nearest = Math.min(nearest, nd); if (!vis) nearestUnseen = Math.min(nearestUnseen, nd);
     if (nd < .75 && !vis && !killer) killer = m;
@@ -1522,7 +1523,7 @@ const inApp = /wv\)|FBAN|FBAV|Instagram|Line\/|WhatsApp|SamsungBrowser|Firefox|O
     if (navigator.mediaDevices && !navigator.mediaDevices.enumerateDevices) navigator.mediaDevices.enumerateDevices = () => Promise.resolve([]);
   } catch(e){}
 })();
-const VERSION = 'v8';
+const VERSION = 'v9';
 function diagnostics(extra){
   const ua = navigator.userAgent;
   const m = ua.match(/(SamsungBrowser|Chrome|Firefox|Version)\/([\d.]+)/);
@@ -1627,6 +1628,7 @@ $('calSkip').addEventListener('click', () => { roomMap.fill(null); doors.clear()
 function syncSettings(){
   $('vol').value = settings.volume; $('volVal').textContent = Math.round(settings.volume*100) + '%'; $('vib').checked = !!settings.vibrate;
   $('fov').value = settings.fov; $('fovVal').textContent = settings.fov + '°'; syncStature();
+  $('mspeed').value = settings.mspeed; $('mspeedVal').textContent = settings.mspeed < .75 ? 'Muy lenta' : settings.mspeed < 1.05 ? 'Lenta' : settings.mspeed < 1.35 ? 'Normal' : 'Rápida';
   $('walkChk').checked = !!settings.walk; $('stride').value = strideLen(); $('strideVal').textContent = strideLen().toFixed(2).replace('.', ',') + ' m';
 }
 $('openSettings').addEventListener('click', () => { syncSettings(); showScreen('settings'); });
@@ -1641,6 +1643,7 @@ $('settingsClose').addEventListener('click', () => {
 $('fov').addEventListener('input', e => { settings.fov = +e.target.value; syncSettings(); saveSettings(); });
 $('vol').addEventListener('input', e => { settings.volume = +e.target.value; if (master) master.gain.value = settings.volume; syncSettings(); saveSettings(); });
 $('vib').addEventListener('change', e => { settings.vibrate = e.target.checked; saveSettings(); });
+$('mspeed').addEventListener('input', e => { settings.mspeed = +e.target.value; syncSettings(); saveSettings(); });
 $('walkChk').addEventListener('change', e => { settings.walk = e.target.checked; saveSettings(); });
 $('stride').addEventListener('input', e => { settings.stride = +e.target.value; syncSettings(); saveSettings(); });
 document.addEventListener('visibilitychange', () => {

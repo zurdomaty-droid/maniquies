@@ -771,9 +771,10 @@ function startAR(){
 }
 async function handleStartError(e){
   const name = e && e.name;
-  if (name === 'NotSupportedError'){ showUnsupported('noar'); return; }
   const cam = await cameraPermission();
   if (cam === 'denied'){ showPerm(); return; }
+  // si ARCore no está, seguir directo con cámara + sensores
+  MODE = 'sensor'; applyModeUI(); startSensor(); return;
   $('status').textContent = name === 'NotAllowedError' || name === 'SecurityError'
     ? 'Para jugar tenés que aceptar los dos avisos de Chrome: la cámara y la realidad aumentada. Tocá Empezar de nuevo.'
     : 'No se pudo iniciar la realidad aumentada (' + (name || 'error') + '). Probá de nuevo.';
@@ -1090,7 +1091,7 @@ const inApp = /wv\)|FBAN|FBAV|Instagram|Line\/|WhatsApp|SamsungBrowser|Firefox|O
     if (navigator.mediaDevices && !navigator.mediaDevices.enumerateDevices) navigator.mediaDevices.enumerateDevices = () => Promise.resolve([]);
   } catch(e){}
 })();
-const VERSION = 'v4';
+const VERSION = 'v5';
 function diagnostics(extra){
   const ua = navigator.userAgent;
   const m = ua.match(/(SamsungBrowser|Chrome|Firefox|Version)\/([\d.]+)/);
@@ -1123,7 +1124,9 @@ async function checkSupport(){
   // ARCore solo se usa si ya está disponible; si no, modo sensores sin pedir nada
   let xrOk = false;
   try { if (navigator.xr) xrOk = await navigator.xr.isSessionSupported('immersive-ar'); } catch(e){}
-  MODE = xrOk ? 'xr' : 'sensor';
+  // Chrome a veces dice que hay RA aunque el celular no tenga ARCore: por defecto, modo cámara + sensores.
+  // El modo ARCore solo se usa si se pide con #ar en la dirección.
+  MODE = (xrOk && location.hash === '#ar') ? 'xr' : 'sensor';
   applyModeUI();
   try {
     const st = await navigator.permissions.query({ name:'camera' });

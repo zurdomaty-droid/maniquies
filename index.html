@@ -55,6 +55,8 @@
   #hud{position:absolute;left:0;right:0;top:0;display:none;justify-content:space-between;align-items:center;gap:8px;
     padding:12px 12px;font-size:15px;letter-spacing:.05em;text-shadow:0 1px 4px #000}
   .playing #hud{display:flex}
+  #hudStep.on{background:rgba(230,180,90,.6)}
+  body:not(.sensor) #hudStep{display:none}
   .pill{background:rgba(0,0,0,.5);border:1px solid rgba(232,226,214,.2);padding:7px 12px;border-radius:999px;color:inherit;font:inherit}
   button.pill{pointer-events:auto;cursor:pointer;min-height:40px}
   #msg{position:absolute;left:0;right:0;bottom:40px;text-align:center;padding:0 24px;font-size:18px;line-height:1.35;
@@ -122,6 +124,7 @@
   <div id="hud">
     <span class="pill" id="hudTime">00:00</span>
     <span class="pill" id="hudWatch">👁 0/0</span>
+    <span class="pill" id="hudStep" style="transition:background .15s">👣 0</span>
     <span style="display:flex;gap:6px">
       <button class="pill" id="pauseBtn" aria-label="Pausa y ajustes">⚙</button>
       <button class="pill" id="exitBtn" aria-label="Salir">✕ Salir</button>
@@ -226,6 +229,9 @@
       <div class="note" style="margin-top:4px">Si al girar los maniquíes "patinan" sobre el piso o se ven de un tamaño raro, movelo hasta que queden firmes.</div></div>
     <div class="row"><label><span>Volumen</span><span id="volVal"></span></label><input type="range" id="vol" min="0" max="1" step="0.05"></div>
     <div class="row"><label class="check"><input type="checkbox" id="vib"> Vibración cuando están cerca</label></div>
+    <div class="row senOnly"><label class="check"><input type="checkbox" id="walkChk"> Caminar (el juego cuenta tus pasos)</label></div>
+    <div class="row senOnly"><label><span>Largo de tu paso</span><span id="strideVal"></span></label><input type="range" id="stride" min="0.25" max="0.9" step="0.01">
+      <div class="note" style="margin-top:4px">Si al caminar los maniquíes se acercan más rápido o más lento de lo real, ajustá esto.</div></div>
     <button class="btn" id="settingsClose">Listo</button>
   </div>
 
@@ -257,7 +263,7 @@ const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
 const PREVIEW = location.hash.startsWith('#preview');
 
 /* ---------- ajustes guardados ---------- */
-const settings = { volume:0.9, vibrate:true, stature:1.65, fov:66 };
+const settings = { volume:0.9, vibrate:true, stature:1.65, fov:66, walk:true, stride:0 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('maniquies-ar-cfg') || '{}')); } catch(e){}
 const saveSettings = () => { try { localStorage.setItem('maniquies-ar-cfg', JSON.stringify(settings)); } catch(e){} };
 let best = 0; try { best = +localStorage.getItem('maniquies-ar-best') || 0; } catch(e){}
@@ -706,9 +712,53 @@ let trackMode = 'wait', gyroPresent = false, gravOK = false, visYaw = 0;
 const grav = new THREE.Vector3(0,1,0), gravS = new THREE.Vector3(0,1,0), tmpG = new THREE.Vector3();
 let yawOff = 0; const qOffQ = new THREE.Quaternion();
 const yAxis = new THREE.Vector3(0,1,0), qTilt = new THREE.Quaternion(), qYaw = new THREE.Quaternion(), targetQ = new THREE.Quaternion();
+/* ---- caminar: pasos con el acelerómetro, dirección con la cámara ---- */
+const player = new THREE.Vector3(0,0,0), moveQ = new THREE.Vector3(), rawA = new THREE.Vector3();
+let vFilt = 0, stepArmed = true, lastStepT = 0, stepCount = 0, stepScale = 0;
+const strideLen = () => settings.stride || settings.stature*.33;
+function onStep(){
+  stepCount++;
+  const el = $('hudStep'); el.textContent = '👣 ' + stepCount; el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 180);
+  if (!settings.walk || state !== 'play') return;
+  const f = new THREE.Vector3(camFwd.x, 0, camFwd.z);
+  if (f.lengthSq() < 1e-4) return;
+  f.normalize();
+  const back = trackMode === 'vision' ? stepScale < -0.006 : false;   // la imagen se achica = vas para atrás
+  moveQ.addScaledVector(f, (back ? -1 : 1) * strideLen());
+  stepScale = 0;
+}
+function detectStep(g){
+  rawA.set(g.x, g.y, g.z);
+  const vert = rawA.dot(grav) - 9.81;                  // aceleración vertical sin la gravedad
+  const now = performance.now(), dts = Math.min(.1, (now - (detectStep.t || now))/1000) || .016; detectStep.t = now;
+  vFilt += (vert - vFilt)*(1 - Math.exp(-dts/.045));   // filtro según el tiempo real entre muestras
+  if (vFilt < .15) stepArmed = true;
+  if (stepArmed && vFilt > .9 && now - lastStepT > 300){ stepArmed = false; lastStepT = now; onStep(); }
+}
+function insideRoom(x, z){ const wd = polyDist(Math.atan2(x, -z)); return wd == null || Math.hypot(x,z) < wd - .3; }
+function applyWalking(dt){
+  if (moveQ.lengthSq() > 1e-6){
+    const k = Math.min(1, dt*7);
+    const dx = moveQ.x*k, dz = moveQ.z*k;
+    moveQ.x -= dx; moveQ.z -= dz;
+    let nx = player.x + dx, nz = player.z + dz;
+    if (!insideRoom(nx, nz)){                          // no atravesar paredes
+      const wd = polyDist(Math.atan2(nx, -nz)), r = Math.hypot(nx, nz), lim = Math.max(0, wd - .3);
+      if (r > lim){ nx *= lim/r; nz *= lim/r; }
+      moveQ.set(0,0,0);
+    }
+    player.x = nx; player.z = nz;
+  }
+  for (const m of mannequins){                         // no atravesar a un maniquí congelado
+    if (!m.watched) continue;
+    const ddx = player.x - m.root.position.x, ddz = player.z - m.root.position.z, d = Math.hypot(ddx, ddz);
+    if (d < .6 && d > 1e-3){ player.x = m.root.position.x + ddx/d*.6; player.z = m.root.position.z + ddz/d*.6; moveQ.set(0,0,0); }
+  }
+}
 function onMotion(e){
   const g = e.accelerationIncludingGravity;
   if (g && g.x != null){
+    if (gravOK) detectStep(g);
     tmpG.set(g.x, g.y, g.z);
     if (tmpG.lengthSq() > 4){ tmpG.normalize(); grav.lerp(tmpG, .1).normalize(); gravOK = true; }
   }
@@ -742,6 +792,7 @@ function trackFrame(){
   vr /= w*h;
   if (tPrev && vr > 40){
     const r = matchShift(tPrev, cur, w, h);
+    if (r && r.scale) stepScale = stepScale*.97 + Math.log(r.scale);
     if (r && Math.abs(r.dx) > .12){
       const f = (Math.max(w,h)/2)/Math.tan(settings.fov*Math.PI/360);
       const up = clamp(gravS.y, .35, 1);
@@ -768,7 +819,23 @@ function matchShift(a, b, w, h){
   let sub = 0;
   const cl = table[(bx-1)+','+by], cr = table[(bx+1)+','+by];
   if (cl != null && cr != null){ const den = cl - 2*best + cr; if (den > 0) sub = clamp((cl - cr)/(2*den), -.5, .5); }
-  return { dx: bx + sub };
+  // ¿la imagen se agrandó (avanzás) o se achicó (retrocedés)?
+  const cx = w/2, cy = h/2, scales = [.97, .985, 1, 1.015, 1.03], sc = [];
+  for (const k of scales){
+    let sum = 0, n = 0;
+    for (let y=my; y<h-my; y+=2) for (let x=mx; x<w-mx; x+=2){
+      const sx = cx + (x-cx)/k + bx, sy = cy + (y-cy)/k + by;
+      const x0 = Math.floor(sx), y0 = Math.floor(sy); if (x0 < 0 || y0 < 0 || x0 >= w-1 || y0 >= h-1) continue;
+      const fx = sx - x0, fy = sy - y0, i = y0*w + x0;
+      const v = a[i]*(1-fx)*(1-fy) + a[i+1]*fx*(1-fy) + a[i+w]*(1-fx)*fy + a[i+w+1]*fx*fy;
+      sum += Math.abs(b[y*w+x] - v); n++;
+    }
+    sc.push(n ? sum/n : Infinity);
+  }
+  let bi = 2; for (let i=0;i<5;i++) if (sc[i] < sc[bi]) bi = i;
+  let scale = scales[bi];
+  if (bi > 0 && bi < 4){ const den = sc[bi-1] - 2*sc[bi] + sc[bi+1]; if (den > 0) scale += clamp((sc[bi-1] - sc[bi+1])/(2*den), -.5, .5)*.015; }
+  return { dx: bx + sub, scale };
 }
 function startVisionLoop(){
   if ('requestVideoFrameCallback' in HTMLVideoElement.prototype){
@@ -1029,7 +1096,8 @@ function updateSensorCamera(){
   if (yawOff) targetQ.premultiply(qOffQ.setFromAxisAngle(yAxis, yawOff));
   const ang = camera.quaternion.angleTo(targetQ);
   camera.quaternion.slerp(targetQ, clamp(ang*4 + .08, .1, .7));   // quieto = muy suave, giro rápido = responde rápido
-  camera.position.set(0, camH(), 0);
+  if (state === 'play') applyWalking(1/60);
+  camera.position.set(player.x, camH(), player.z);
   camera.updateMatrixWorld(true);
   camM.copy(camera.matrixWorld); viewM.copy(camera.matrixWorldInverse); projM.copy(camera.projectionMatrix);
   camPos.setFromMatrixPosition(camM);
@@ -1077,7 +1145,7 @@ function pointVisible(p){
 }
 function behindWall(pos){
   if (MODE !== 'sensor' || !wallGroup.children.length) return false;
-  const r = Math.hypot(pos.x - camPos.x, pos.z - camPos.z), yaw = Math.atan2(pos.x - camPos.x, -(pos.z - camPos.z));
+  const r = Math.hypot(pos.x, pos.z), yaw = Math.atan2(pos.x, -pos.z);   // desde el centro escaneado
   const wd = polyDist(yaw);
   return wd != null && r > wd + .15 && !nearDoor(sectorOf(yaw));
 }
@@ -1191,6 +1259,7 @@ function updateScan(dt){
   if ((pts.length >= 30 && far >= 2) || (scanT > 16 && pts.length >= 6)) startPlay();
 }
 function startPlay(){
+  player.set(0,0,0); moveQ.set(0,0,0); stepCount = 0; $('hudStep').textContent = '👣 0';
   state = 'play'; T = 0; firstSpawn = true; spawnTimer = 1.2; blinkTimer = rnd(35,50); blinkUntil = -1; hbTimer = 0;
   reticle.visible = false; setMode('play'); startDrone();
 }
@@ -1210,7 +1279,7 @@ function horizForward(){ const f = new THREE.Vector3(camFwd.x, 0, camFwd.z); if 
 function spawnAtYaw(yaw, dWanted){
   const room = roomDist(yaw);
   const d = room != null ? clamp(room - rnd(.25,.5), 1.6, 9) : dWanted;
-  return addMannequin({ x:camPos.x + Math.sin(yaw)*d, z:camPos.z - Math.cos(yaw)*d });
+  return addMannequin({ x:Math.sin(yaw)*d, z:-Math.cos(yaw)*d });
 }
 function spawnFront(){
   if (MODE === 'sensor'){
@@ -1233,12 +1302,12 @@ function spawnFromDoor(){
   const ds = [...doors].sort(() => Math.random() - .5);
   for (const s of ds){
     const yaw = (s+.5)*SEG, wd = polyDist(yaw) || roomMap[s] || 3;
-    tmpP.set(camPos.x + Math.sin(yaw)*wd, 1, camPos.z - Math.cos(yaw)*wd);
+    tmpP.set(Math.sin(yaw)*wd, 1, -Math.cos(yaw)*wd);
     const q = viewProject(tmpP);
     if (q && Math.abs(q.x) < 1 && Math.abs(q.y) < 1) continue;        // no aparecer en una puerta que estás mirando
     const out = wd + rnd(1.2, 2.2);
-    const m = addMannequin({ x:camPos.x + Math.sin(yaw)*out, z:camPos.z - Math.cos(yaw)*out });
-    m.wp = new THREE.Vector3(camPos.x + Math.sin(yaw)*(wd - .35), 0, camPos.z - Math.cos(yaw)*(wd - .35));
+    const m = addMannequin({ x:Math.sin(yaw)*out, z:-Math.cos(yaw)*out });
+    m.wp = new THREE.Vector3(Math.sin(yaw)*(wd - .35), 0, -Math.cos(yaw)*(wd - .35));
     return m;
   }
   return null;
@@ -1250,7 +1319,7 @@ function spawnHidden(){
     for (let i=0;i<14;i++){
       yaw = yawNow() + Math.PI + rnd(-1.3,1.3);
       const room = roomDist(yaw), d = room != null ? room - .4 : 5;
-      tmpP.set(camPos.x + Math.sin(yaw)*d, 1, camPos.z - Math.cos(yaw)*d);
+      tmpP.set(Math.sin(yaw)*d, 1, -Math.cos(yaw)*d);
       const q = viewProject(tmpP);
       if ((!q || Math.abs(q.x) > 1.15 || Math.abs(q.y) > 1.15) && freeOf(tmpP, 1)) break;
     }
@@ -1319,7 +1388,7 @@ function updateGame(dt){
     else { m.delay -= dt; if (m.delay <= 0) moveMannequin(m, dt, speed*(blinking ? 3 : 1)); }
     const nd = hdist(m.root.position, camPos);
     nearest = Math.min(nearest, nd); if (!vis) nearestUnseen = Math.min(nearestUnseen, nd);
-    if (nd < .75 && !killer) killer = m;
+    if (nd < .75 && !vis && !killer) killer = m;
   }
   if (killer){ die(); return; }
   hbTimer -= dt;
@@ -1453,7 +1522,7 @@ const inApp = /wv\)|FBAN|FBAV|Instagram|Line\/|WhatsApp|SamsungBrowser|Firefox|O
     if (navigator.mediaDevices && !navigator.mediaDevices.enumerateDevices) navigator.mediaDevices.enumerateDevices = () => Promise.resolve([]);
   } catch(e){}
 })();
-const VERSION = 'v7';
+const VERSION = 'v8';
 function diagnostics(extra){
   const ua = navigator.userAgent;
   const m = ua.match(/(SamsungBrowser|Chrome|Firefox|Version)\/([\d.]+)/);
@@ -1474,7 +1543,7 @@ function applyModeUI(){
     $('moveRule').textContent = 'Podés caminar y girar. Usá auriculares 🎧 y jugá en un lugar despejado.';
     $('modeNote').textContent = 'Modo realidad aumentada completa. Chrome te va a pedir permiso para la cámara y para la realidad aumentada: aceptá los dos.';
   } else {
-    $('moveRule').textContent = 'Jugá parado, girando en el lugar (sin caminar). Usá auriculares 🎧.';
+    $('moveRule').textContent = 'Podés girar y caminar: el juego cuenta tus pasos (👣). Caminá despacio, con el celular frente a vos. Usá auriculares 🎧.';
     $('modeNote').textContent = 'Modo cámara + giroscopio: funciona sin instalar nada extra. Chrome te va a pedir permiso para la cámara: aceptalo.';
   }
 }
@@ -1558,6 +1627,7 @@ $('calSkip').addEventListener('click', () => { roomMap.fill(null); doors.clear()
 function syncSettings(){
   $('vol').value = settings.volume; $('volVal').textContent = Math.round(settings.volume*100) + '%'; $('vib').checked = !!settings.vibrate;
   $('fov').value = settings.fov; $('fovVal').textContent = settings.fov + '°'; syncStature();
+  $('walkChk').checked = !!settings.walk; $('stride').value = strideLen(); $('strideVal').textContent = strideLen().toFixed(2).replace('.', ',') + ' m';
 }
 $('openSettings').addEventListener('click', () => { syncSettings(); showScreen('settings'); });
 $('pauseBtn').addEventListener('click', () => {
@@ -1571,6 +1641,8 @@ $('settingsClose').addEventListener('click', () => {
 $('fov').addEventListener('input', e => { settings.fov = +e.target.value; syncSettings(); saveSettings(); });
 $('vol').addEventListener('input', e => { settings.volume = +e.target.value; if (master) master.gain.value = settings.volume; syncSettings(); saveSettings(); });
 $('vib').addEventListener('change', e => { settings.vibrate = e.target.checked; saveSettings(); });
+$('walkChk').addEventListener('change', e => { settings.walk = e.target.checked; saveSettings(); });
+$('stride').addEventListener('input', e => { settings.stride = +e.target.value; syncSettings(); saveSettings(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && state === 'play' && MODE === 'sensor'){ prevState = 'play'; state = 'paused'; syncSettings(); showScreen('settings'); }
 });
